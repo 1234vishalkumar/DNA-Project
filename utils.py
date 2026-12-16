@@ -1,4 +1,8 @@
-import os, json, joblib, numpy as np, sqlite3
+import os, json, numpy as np, sqlite3
+try:
+    import joblib
+except ImportError:
+    joblib = None
 try:
     import cv2
 except ImportError:
@@ -21,16 +25,17 @@ from plotly.offline import plot
 import base64
 from io import BytesIO
 
-# === Load model artifacts ===
-MODEL_DIR = "model"
-best_model = joblib.load(os.path.join(MODEL_DIR, "best_model.pkl"))
-scaler = joblib.load(os.path.join(MODEL_DIR, "scaler.pkl"))
+# === Load model artifacts (optional - used for k-mer vocab only) ===
+MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model")
 
-with open(os.path.join(MODEL_DIR, "kmer_vocab.json")) as f:
-    vocab_info = json.load(f)
-
-K = vocab_info["K"]
-VOCAB = vocab_info["VOCAB"]
+try:
+    with open(os.path.join(MODEL_DIR, "kmer_vocab.json")) as f:
+        vocab_info = json.load(f)
+    K = vocab_info["K"]
+    VOCAB = vocab_info["VOCAB"]
+except Exception:
+    K = 3
+    VOCAB = []
 
 def clean_sequence(seq):
     return ''.join([s for s in seq.upper() if s in "ACGT"])
@@ -42,8 +47,11 @@ def extract_features(seq):
     seq = clean_sequence(seq)
     kmers = get_kmers(seq, K)
     counts = Counter(kmers)
-    vec = np.array([counts.get(k, 0) for k in VOCAB]).reshape(1, -1)
-    return scaler.transform(vec)
+    if VOCAB:
+        vec = np.array([counts.get(k, 0) for k in VOCAB]).reshape(1, -1)
+        total = vec.sum()
+        return vec / total if total > 0 else vec
+    return np.array([]).reshape(1, -1)
 
 def predict_sequence(seq):
     """Analyze DNA sequence with real forensic metrics instead of fake ML predictions"""
@@ -159,9 +167,11 @@ def generate_report(result_data, output_path="forensic_report.pdf"):
     return output_path
 
 # === DATABASE FUNCTIONS ===
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dna_forensics.db')
+
 def init_database():
     """Initialize SQLite database for storing DNA analysis results"""
-    conn = sqlite3.connect('dna_forensics.db')
+    conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     
     cursor.execute('''
@@ -183,7 +193,7 @@ def init_database():
 
 def save_to_database(data):
     """Save analysis results to database"""
-    conn = sqlite3.connect('dna_forensics.db')
+    conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     
     cursor.execute('''
@@ -206,7 +216,7 @@ def save_to_database(data):
 
 def get_analysis_history():
     """Retrieve analysis history from database"""
-    conn = sqlite3.connect('dna_forensics.db')
+    conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     
     cursor.execute('SELECT * FROM dna_analysis ORDER BY timestamp DESC LIMIT 50')
