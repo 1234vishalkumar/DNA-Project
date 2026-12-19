@@ -483,62 +483,37 @@
 
         // Display Functions
         function displayAnalysisResult(data) {
-            const confidenceClass = data.confidence > 0.7 ? 'confidence-high' : 'confidence-low';
+            const qualityClass = data.quality_score > 0.7 ? 'confidence-high' : 'confidence-low';
             
             let html = `
                 <h2>🧠 DNA Analysis Results</h2>
-                <div class="confidence-indicator ${confidenceClass}">
-                    <strong>Prediction:</strong> ${data.prediction}<br>
-                    <strong>Confidence:</strong> ${(data.confidence * 100).toFixed(2)}%<br>
-                    <strong>Status:</strong> ${data.confidence_assessment.status}
+                <div class="confidence-indicator ${qualityClass}">
+                    <strong>Sequence Length:</strong> ${data.sequence_length} bp<br>
+                    <strong>GC Content:</strong> ${data.gc_content}%<br>
+                    <strong>AT Content:</strong> ${data.at_content}%<br>
+                    <strong>Quality Score:</strong> ${(data.quality_score * 100).toFixed(2)}%<br>
+                    <strong>Status:</strong> ${data.quality_assessment.status}
                 </div>
             `;
             
-            // Add DNA characteristics if available
-            if (data.dna_characteristics) {
-                const dc = data.dna_characteristics;
+            if (data.quality_issues && data.quality_issues.length > 0) {
                 html += `
-                    <div class="confidence-indicator" style="margin-top: 15px; background: #e3f2fd;">
-                        <h3>🧬 DNA Characteristics</h3>
-                        <strong>DNA Type:</strong> ${dc.dna_type}<br>
-                        <strong>Sequence Length:</strong> ${dc.length} base pairs<br>
-                        <strong>GC Content:</strong> ${dc.gc_content}%<br>
-                        <strong>Quality:</strong> ${dc.quality}<br>
-                        <strong>Base Composition:</strong><br>
-                        &nbsp;&nbsp;A: ${dc.composition.A.toFixed(1)}% | 
-                        T: ${dc.composition.T.toFixed(1)}% | 
-                        G: ${dc.composition.G.toFixed(1)}% | 
-                        C: ${dc.composition.C.toFixed(1)}%
-                    </div>
-                `;
-            }
-            
-            // Add blood group information if available
-            if (data.blood_group) {
-                const bg = data.blood_group;
-                html += `
-                    <div class="confidence-indicator confidence-high" style="margin-top: 15px;">
-                        <h3>🩸 Blood Group Analysis</h3>
-                        <strong>Blood Group:</strong> ${bg.blood_group}<br>
-                        <strong>ABO Type:</strong> ${bg.abo_type}<br>
-                        <strong>Rh Factor:</strong> ${bg.rh_factor}<br>
-                        <strong>Detection Confidence:</strong> ${(bg.confidence * 100).toFixed(1)}%<br>
-                        <strong>Frequency:</strong> ${bg.interpretation.frequency}<br>
-                        <strong>Description:</strong> ${bg.interpretation.description}<br>
-                        <strong>Can Donate To:</strong> ${bg.interpretation.can_donate_to.join(', ')}<br>
-                        <strong>Can Receive From:</strong> ${bg.interpretation.can_receive_from.join(', ')}
+                    <div class="confidence-indicator" style="margin-top: 15px; background: #fff3cd;">
+                        <h3>⚠️ Quality Issues</h3>
+                        <ul>
+                            ${data.quality_issues.map(issue => `<li>${issue}</li>`).join('')}
+                        </ul>
                     </div>
                 `;
             }
             
             html += `
                 <div class="recommendation">
-                    <strong>Recommendation:</strong> ${data.confidence_assessment.recommendation}
+                    <strong>Recommendation:</strong> ${data.recommendation}
                 </div>
                 
                 <div class="charts-container">
                     ${data.kmer_chart}
-                    ${data.confidence_chart}
                 </div>
                 
                 <button onclick="generateReport()" class="report-btn">📄 Generate PDF Report</button>
@@ -582,9 +557,15 @@
                 <div class="charts-container">
                     ${data.similarity_chart}
                 </div>
+                
+                <div class="voice-controls">
+                    <button class="voice-btn" onclick="speakComparisonResult('offline')">🔊 Speak Result (Offline)</button>
+                    <button class="voice-btn" onclick="speakComparisonResult('online')">🎵 Download Audio</button>
+                </div>
             `;
             
             document.getElementById('comparison-result').innerHTML = html;
+            window.currentComparisonResult = data;
         }
 
         function displayBatchResult(data) {
@@ -596,8 +577,9 @@
                     <thead>
                         <tr>
                             <th>Filename</th>
-                            <th>Prediction</th>
-                            <th>Confidence</th>
+                            <th>Length (bp)</th>
+                            <th>GC Content</th>
+                            <th>Quality Score</th>
                             <th>Status</th>
                         </tr>
                     </thead>
@@ -609,8 +591,9 @@
                     html += `
                         <tr>
                             <td>${result.filename}</td>
-                            <td>${result.prediction}</td>
-                            <td>${(result.confidence * 100).toFixed(2)}%</td>
+                            <td>${result.sequence_length}</td>
+                            <td>${result.gc_content}%</td>
+                            <td>${(result.quality_score * 100).toFixed(2)}%</td>
                             <td>${result.status}</td>
                         </tr>
                     `;
@@ -618,14 +601,19 @@
                     html += `
                         <tr>
                             <td>${result.filename}</td>
-                            <td colspan="3" class="error">❌ ${result.error}</td>
+                            <td colspan="4" class="error">❌ ${result.error}</td>
                         </tr>
                     `;
                 }
             });
             
-            html += '</tbody></table>';
+            html += `</tbody></table>
+                <div class="voice-controls">
+                    <button class="voice-btn" onclick="speakBatchResult('offline')">🔊 Speak Result (Offline)</button>
+                    <button class="voice-btn" onclick="speakBatchResult('online')">🎵 Download Audio</button>
+                </div>`;
             document.getElementById('batch-result').innerHTML = html;
+            window.currentBatchResult = data;
         }
 
         function displayMultiModalResult(data) {
@@ -640,8 +628,9 @@
                     
                     <div class="dna-results">
                         <h3>🧬 DNA Analysis</h3>
-                        <p><strong>Prediction:</strong> ${data.dna_analysis.prediction}</p>
-                        <p><strong>Confidence:</strong> ${(data.dna_analysis.confidence * 100).toFixed(2)}%</p>
+                        <p><strong>Sequence Length:</strong> ${data.dna_analysis.sequence_length} bp</p>
+                        <p><strong>GC Content:</strong> ${data.dna_analysis.gc_content}%</p>
+                        <p><strong>Quality Score:</strong> ${(data.dna_analysis.quality_score * 100).toFixed(2)}%</p>
                     </div>
                     
                     <div class="face-results">
@@ -650,16 +639,22 @@
                         ${data.face_analysis.face_count ? `<p><strong>Faces Found:</strong> ${data.face_analysis.face_count}</p>` : ''}
                     </div>
                 </div>
+                
+                <div class="voice-controls">
+                    <button class="voice-btn" onclick="speakMultiModalResult('offline')">🔊 Speak Result (Offline)</button>
+                    <button class="voice-btn" onclick="speakMultiModalResult('online')">🎵 Download Audio</button>
+                </div>
             `;
             
             document.getElementById('multimodal-result').innerHTML = html;
+            window.currentMultiModalResult = data;
         }
 
         // Voice synthesis functions
         async function speakResult(type) {
             if (!currentAnalysisResult) return;
             
-            const text = `DNA analysis complete. Prediction: ${currentAnalysisResult.prediction}. Confidence: ${(currentAnalysisResult.confidence * 100).toFixed(0)} percent. Status: ${currentAnalysisResult.confidence_assessment.status}.`;
+            const text = `DNA analysis complete. Sequence length: ${currentAnalysisResult.sequence_length} base pairs. GC content: ${currentAnalysisResult.gc_content} percent. Quality score: ${(currentAnalysisResult.quality_score * 100).toFixed(0)} percent. Status: ${currentAnalysisResult.quality_assessment.status}. Recommendation: ${currentAnalysisResult.recommendation}`;
             
             try {
                 const response = await fetch('/voice', {
@@ -674,6 +669,49 @@
                     const a = document.createElement('a');
                     a.href = url;
                     a.download = 'dna_analysis_result.mp3';
+                    a.click();
+                }
+            } catch (error) {
+                console.error('Voice synthesis error:', error);
+            }
+        }
+        
+        async function speakComparisonResult(type) {
+            if (!window.currentComparisonResult) return;
+            const data = window.currentComparisonResult;
+            const text = `DNA comparison complete. Combined similarity: ${data.combined_similarity} percent. Match quality: ${data.match_quality}. Total mutations detected: ${data.mutation_count}.`;
+            await synthesizeVoice(text, type, 'comparison_result.mp3');
+        }
+        
+        async function speakBatchResult(type) {
+            if (!window.currentBatchResult) return;
+            const data = window.currentBatchResult;
+            const successCount = data.results.filter(r => r.success).length;
+            const text = `Batch processing complete. Total files processed: ${data.total_processed}. Successful analyses: ${successCount}.`;
+            await synthesizeVoice(text, type, 'batch_result.mp3');
+        }
+        
+        async function speakMultiModalResult(type) {
+            if (!window.currentMultiModalResult) return;
+            const data = window.currentMultiModalResult;
+            const text = `Multi-modal analysis complete. Combined confidence: ${(data.combined_confidence * 100).toFixed(0)} percent. Verification status: ${data.verification_status}. DNA prediction: ${data.dna_analysis.prediction}.`;
+            await synthesizeVoice(text, type, 'multimodal_result.mp3');
+        }
+        
+        async function synthesizeVoice(text, type, filename) {
+            try {
+                const response = await fetch('/voice', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text: text, type: type })
+                });
+                
+                if (type === 'online') {
+                    const blob = await response.blob();
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = filename;
                     a.click();
                 }
             } catch (error) {
@@ -711,11 +749,11 @@
                 
                 // Update statistics
                 const totalAnalyses = history.length;
-                const highConfidence = history.filter(h => h.confidence > 0.8).length;
-                const successRate = totalAnalyses > 0 ? (highConfidence / totalAnalyses * 100).toFixed(1) : 0;
+                const highQuality = history.filter(h => h.quality_score > 0.8).length;
+                const successRate = totalAnalyses > 0 ? (highQuality / totalAnalyses * 100).toFixed(1) : 0;
                 
                 document.getElementById('total-analyses').textContent = totalAnalyses;
-                document.getElementById('high-confidence').textContent = highConfidence;
+                document.getElementById('high-confidence').textContent = highQuality;
                 document.getElementById('success-rate').textContent = successRate + '%';
                 
                 // Update history table
@@ -728,7 +766,7 @@
                         <td>${new Date(item.timestamp).toLocaleString()}</td>
                         <td>${item.sample_name}</td>
                         <td>${item.prediction}</td>
-                        <td>${(item.confidence * 100).toFixed(1)}%</td>
+                        <td>${(item.quality_score * 100).toFixed(1)}%</td>
                     `;
                 });
                 
@@ -1256,10 +1294,21 @@
             if (dnaResult && dnaResult.innerHTML.trim()) {
                 screenContent += 'DNA Analysis Results Found. ';
                 if (currentAnalysisResult) {
-                    screenContent += `Prediction: ${currentAnalysisResult.prediction}. Confidence: ${(currentAnalysisResult.confidence * 100).toFixed(1)}%. `;
+                    screenContent += `Sequence Length: ${currentAnalysisResult.sequence_length} bp. GC Content: ${currentAnalysisResult.gc_content}%. Quality Score: ${(currentAnalysisResult.quality_score * 100).toFixed(1)}%. `;
                     if (currentAnalysisResult.blood_group) {
                         screenContent += `Blood Group: ${currentAnalysisResult.blood_group.blood_group}. `;
                     }
+                }
+            }
+            
+            // Check Comparison results
+            const compResult = document.getElementById('comparison-result');
+            if (compResult && compResult.innerHTML.trim()) {
+                screenContent += 'DNA Comparison Results Found. ';
+                const similarityText = compResult.textContent;
+                if (similarityText.includes('Combined Similarity')) {
+                    const match = similarityText.match(/Combined Similarity: ([\d.]+)%/);
+                    if (match) screenContent += `Similarity: ${match[1]}%. `;
                 }
             }
             
@@ -1272,14 +1321,39 @@
                 }
             }
             
-            // Check Comparison results
-            const compResult = document.getElementById('comparison-result');
-            if (compResult && compResult.innerHTML.trim()) {
-                screenContent += 'DNA Comparison Results Found. ';
+            // Check Batch Processing results
+            const batchResult = document.getElementById('batch-result');
+            if (batchResult && batchResult.innerHTML.trim()) {
+                screenContent += 'Batch Processing Results Found. ';
+                const batchText = batchResult.textContent;
+                if (batchText.includes('Total Files Processed')) {
+                    const match = batchText.match(/Total Files Processed: (\d+)/);
+                    if (match) screenContent += `Processed ${match[1]} files. `;
+                }
+            }
+            
+            // Check Multi-Modal Analysis results
+            const multiResult = document.getElementById('multimodal-result');
+            if (multiResult && multiResult.innerHTML.trim()) {
+                screenContent += 'Multi-Modal Analysis Results Found. ';
+                const multiText = multiResult.textContent;
+                if (multiText.includes('Combined Confidence')) {
+                    const match = multiText.match(/Combined Confidence: ([\d.]+)%/);
+                    if (match) screenContent += `Combined Confidence: ${match[1]}%. `;
+                }
+            }
+            
+            // Check Dashboard statistics
+            const totalAnalyses = document.getElementById('total-analyses');
+            if (totalAnalyses && totalAnalyses.textContent !== '0') {
+                screenContent += 'Dashboard Statistics Available. ';
+                screenContent += `Total Analyses: ${totalAnalyses.textContent}. `;
+                const highConf = document.getElementById('high-confidence');
+                if (highConf) screenContent += `High Confidence: ${highConf.textContent}. `;
             }
             
             if (!screenContent) {
-                addAIMessage('No analysis results detected on the current screen.\n\nTo get started:\n• Navigate to DNA Analysis tab to analyze sequences\n• Use Gel Analysis for electrophoresis images\n• Try Comparison for sequence matching\n\nOnce you have results, I can provide detailed insights.', 'ai');
+                addAIMessage('No analysis results detected on the current screen.\n\nTo get started:\n• Navigate to DNA Analysis tab to analyze sequences\n• Use Gel Analysis for electrophoresis images\n• Try Comparison for sequence matching\n• Use Batch Processing for multiple files\n• Try Multi-Modal for combined DNA + Face analysis\n\nOnce you have results, I can provide detailed insights.', 'ai');
                 return;
             }
             
